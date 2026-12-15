@@ -1,0 +1,681 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>Harnoor Kaur</title>
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: radial-gradient(circle at 50% 42%, #17060d 0%, #050507 75%);
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+      overflow: hidden;
+      touch-action: none;
+    }
+    canvas#scene { display: block; width: 100vw; height: 100vh; }
+
+    /* Start Overlay */
+    #overlay {
+      position: fixed;
+      inset: 0;
+      background: radial-gradient(circle at center, #1d0711 0%, #050507 100%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 24px;
+      z-index: 30;
+      transition: opacity 0.8s ease;
+    }
+    #overlay h1 {
+      font-family: Georgia, serif;
+      font-weight: normal;
+      font-size: 28px;
+      color: #ffd6e5;
+      margin-bottom: 12px;
+    }
+    #overlay p {
+      color: #b0a2a8;
+      font-size: 15px;
+      max-width: 320px;
+      line-height: 1.5;
+      margin-bottom: 28px;
+    }
+    #startBtn {
+      background: linear-gradient(135deg, #e11d48, #9f1239);
+      border: none;
+      color: #fff;
+      padding: 14px 36px;
+      border-radius: 999px;
+      font-size: 16px;
+      font-weight: 600;
+      cursor: pointer;
+      box-shadow: 0 8px 25px rgba(225, 29, 72, 0.45);
+    }
+
+    /* HUD */
+    #hud {
+      position: fixed;
+      top: 22px;
+      left: 22px;
+      z-index: 10;
+      pointer-events: none;
+    }
+    .label { font-size: 10px; color: #888; text-transform: uppercase; letter-spacing: 1.6px; }
+    .count { font-size: 24px; font-weight: bold; margin-bottom: 10px; color: #f5f5f5; font-family: 'Courier New', monospace; }
+    .sub { font-size: 13px; color: #777; font-weight: normal; }
+
+    /* Gesture Status Pill */
+    #gestureHint {
+      position: fixed;
+      top: 22px;
+      right: 22px;
+      background: rgba(225, 29, 72, 0.16);
+      border: 1px solid rgba(255, 143, 179, 0.32);
+      color: #ffc2d6;
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 13px;
+      z-index: 15;
+      backdrop-filter: blur(6px);
+      transition: all 0.4s ease;
+    }
+
+    /* Mini Webcam Preview */
+    #camBox {
+      position: fixed;
+      bottom: 18px;
+      right: 18px;
+      width: 104px;
+      height: 138px;
+      border-radius: 14px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 143, 179, 0.35);
+      box-shadow: 0 6px 20px rgba(0,0,0,0.75);
+      z-index: 15;
+      background: #0d0d12;
+      display: none;
+    }
+    #webcam {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      transform: scaleX(-1);
+    }
+
+    /* Closing Quote */
+    #quote {
+      position: fixed;
+      bottom: 46px;
+      width: 100%;
+      text-align: center;
+      font-family: Georgia, serif;
+      font-style: italic;
+      font-size: 20px;
+      color: rgba(255, 228, 238, 0.96);
+      opacity: 0;
+      transition: opacity 2.2s ease;
+      pointer-events: none;
+      padding: 0 24px;
+      text-shadow: 0 2px 18px rgba(225, 29, 72, 0.6);
+    }
+  </style>
+</head>
+<body>
+
+  <div id="overlay">
+    <h1>For Harnoor Kaur</h1>
+    <p>Allow camera access and make a <b>finger heart 🫰</b> or <b>two-hand heart 🫶</b> to bloom your rose.</p>
+    <button id="startBtn">Open</button>
+  </div>
+
+  <div id="hud">
+    <div class="label">whispers</div>
+    <div class="count"><span id="sentenceCount">0</span> <span class="sub">/ 22,186</span></div>
+    <div class="label">petals</div>
+    <div class="count"><span id="langCount">0</span> <span class="sub">/ 48</span></div>
+  </div>
+
+  <div id="gestureHint">Show a heart 🫰 to bloom</div>
+
+  <div id="camBox">
+    <video id="webcam" autoplay playsinline muted></video>
+  </div>
+
+  <div id="quote">
+    “In every petal, every heartbeat,<br />it has always been you — Harnoor Kaur.”
+  </div>
+
+  <!-- Three.js + OrbitControls -->
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <!-- MediaPipe Hands -->
+  <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+
+  <script>
+    // 1. HIGH-CONTRAST VELVET TEXTURE MADE OF "HARNOOR KAUR"
+    const nameVariants = [
+      "Harnoor Kaur",
+      "HARNOOR KAUR",
+      "Harnoor Kaur",
+      "ਹਰਨੂਰ ਕੌਰ",
+      "Harnoor",
+      "Harnoor Kaur"
+    ];
+
+    function createVelvetTextTexture(baseColor, textColor, glowColor, repeatX, repeatY) {
+      const canvas = document.createElement('canvas');
+      canvas.width = 2048;
+      canvas.height = 2048;
+      const ctx = canvas.getContext('2d');
+
+      // Rich base fill
+      ctx.fillStyle = baseColor;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Subtle organic fiber grain for velvet feel
+      for (let g = 0; g < 18000; g++) {
+        ctx.fillStyle = g % 2 === 0 ? 'rgba(255,255,255,0.025)' : 'rgba(0,0,0,0.06)';
+        ctx.fillRect(Math.random() * 2048, Math.random() * 2048, 2, 6);
+      }
+
+      let y = 26;
+      let row = 0;
+      while (y < canvas.height) {
+        let x = -((row * 71) % 180);
+        let col = 0;
+        while (x < canvas.width) {
+          const text = nameVariants[(row + col) % nameVariants.length];
+          const isAccent = (row + col) % 3 === 0;
+          ctx.fillStyle = isAccent ? glowColor : textColor;
+          ctx.font = isAccent ? 'bold 23px Georgia, serif' : '600 20px sans-serif';
+          ctx.fillText(text, x, y);
+          x += ctx.measureText(text).width + 14;
+          col++;
+        }
+        y += 26;
+        row++;
+      }
+
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(repeatX, repeatY);
+      tex.anisotropy = 8;
+      return tex;
+    }
+
+    const petalColorMap = createVelvetTextTexture('#590922', '#ff6b9d', '#ffd1e1', 1.4, 1.4);
+    const stemColorMap  = createVelvetTextTexture('#0a2e18', '#34d399', '#a7f3d0', 1.5, 5);
+    const leafColorMap  = createVelvetTextTexture('#0d3b20', '#4ade80', '#bbf7d0', 1.2, 1.2);
+
+    // 2. SCENE, CAMERA, RENDERER & STUDIO 3-POINT LIGHTING
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2(0x050507, 0.024);
+
+    const camera = new THREE.PerspectiveCamera(40, window.innerWidth / window.innerHeight, 0.1, 100);
+    camera.position.set(0, 4.8, 10.5);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.domElement.id = 'scene';
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.25;
+    document.body.appendChild(renderer.domElement);
+
+    // Lights give the petals real 3D form, shadows, and velvet sheen
+    const ambientLight = new THREE.AmbientLight(0xffb3c6, 0.55);
+    scene.add(ambientLight);
+
+    const keyLight = new THREE.DirectionalLight(0xfff0f5, 1.65);
+    keyLight.position.set(5, 9, 7);
+    scene.add(keyLight);
+
+    const rimLight = new THREE.DirectionalLight(0xff2a6d, 1.35);
+    rimLight.position.set(-6, 4, -7);
+    scene.add(rimLight);
+
+    const underLight = new THREE.PointLight(0x22c55e, 0.7, 10);
+    underLight.position.set(0, -2.5, 2.5);
+    scene.add(underLight);
+
+    const controls = new THREE.OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.target.set(0, 0.75, 0);
+
+    const roseGroup = new THREE.Group();
+    scene.add(roseGroup);
+
+    // 3. REALISTIC SCULPTED ROSE PETALS WITH VERTEX AMBIENT OCCLUSION
+    // Builds distinct petal shapes for inner tight spiral vs. wide outer reflexed petals
+    function createRealisticPetalGeometry(openness) {
+      const segU = 32, segV = 32;
+      const geo = new THREE.PlaneGeometry(2.0, 2.3, segU, segV);
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+
+      for (let i = 0; i < pos.count; i++) {
+        // u in [-1, 1] across width; v in [0, 1] from base to top tip
+        const u = pos.getX(i) / 1.0;
+        const v = (pos.getY(i) + 1.15) / 2.3;
+
+        // Botanical rose petal outline: narrow claw base -> broad rounded upper lobes -> gentle center cleft
+        const baseTaper = Math.pow(Math.sin(Math.pow(v, 0.65) * Math.PI), 0.72);
+        const widthScale = (0.28 + 0.85 * Math.sin(v * Math.PI * 0.78)) * (0.85 + 0.45 * openness);
+        const topNotch = v > 0.84 ? Math.exp(-Math.pow(u * 3.2, 2)) * 0.11 * ((v - 0.84) / 0.16) : 0;
+
+        const x = u * baseTaper * widthScale * 1.45;
+        const y = v * (2.15 + 0.35 * openness) - topNotch;
+
+        // 3D Cupping + Spiral Wrap + Outward Rolled Lip
+        const wrapAngle = u * (1.25 - 0.55 * openness) * (1 - 0.25 * v);
+        const cupRadius = 0.55 + 0.65 * openness;
+        const baseCupZ = (Math.cos(wrapAngle) - 1) * cupRadius + Math.sin(v * Math.PI) * (0.35 - 0.1 * openness);
+
+        // Outer petals curl backward at the upper margin like a real blooming rose
+        const lipZone = Math.max(0, (v - 0.65) / 0.35);
+        const lipCurl = -Math.pow(lipZone, 2.1) * (0.15 + 0.52 * openness) * (1 - 0.25 * u * u);
+        // Subtle organic ruffle along top edge
+        const ruffle = Math.sin(u * Math.PI * 2.5) * 0.035 * lipZone * openness;
+
+        const z = baseCupZ + lipCurl + ruffle;
+        pos.setXYZ(i, x, y, z);
+
+        // Vertex shading: deep dark crimson at base/crevices, bright luminous pink toward upper edge
+        const ao = 0.26 + 0.74 * Math.pow(v, 0.75);
+        const edgeHighlight = 1 + 0.22 * lipZone;
+        colors[i * 3]     = Math.min(1, ao * edgeHighlight);
+        colors[i * 3 + 1] = Math.min(1, ao * 0.82 * edgeHighlight);
+        colors[i * 3 + 2] = Math.min(1, ao * 0.88 * edgeHighlight);
+      }
+
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const petalMat = new THREE.MeshStandardMaterial({
+      map: petalColorMap,
+      vertexColors: true,
+      roughness: 0.58,
+      metalness: 0.06,
+      emissive: new THREE.Color(0x3a0516),
+      emissiveIntensity: 0.45,
+      side: THREE.DoubleSide
+    });
+
+    // Tight central rosebud core so there is never an empty hole in the middle
+    const budCoreGeo = new THREE.ConeGeometry(0.32, 1.35, 24, 1, true);
+    const budCore = new THREE.Mesh(budCoreGeo, petalMat);
+    budCore.position.set(0, 2.05, 0);
+    budCore.scale.setScalar(0.001);
+    roseGroup.add(budCore);
+
+    // 48 layered petals arranged via Fibonacci spiral from tight inner cone to wide outer bloom
+    const petals = [];
+    const totalPetals = 48;
+    const goldenAngle = 2.39996323;
+
+    // Pre-generate 6 progressive petal molds from closed inner petal to wide outer petal
+    const petalMolds = [];
+    for (let m = 0; m < 6; m++) {
+      petalMolds.push(createRealisticPetalGeometry(m / 5));
+    }
+
+    for (let i = 0; i < totalPetals; i++) {
+      const t = i / (totalPetals - 1); // 0 = innermost, 1 = outermost
+      const moldIdx = Math.min(5, Math.floor(t * 6));
+
+      const pivot = new THREE.Group();
+      const mesh = new THREE.Mesh(petalMolds[moldIdx], petalMat);
+
+      // Radial offset increases outward so layers never clip awkwardly
+      mesh.position.z = 0.14 + Math.pow(t, 0.9) * 0.52;
+      mesh.position.y = -0.12;
+      pivot.add(mesh);
+
+      pivot.rotation.y = i * goldenAngle;
+      // Inner petals stand nearly upright (0.12 rad), outer petals open wide (1.35 rad)
+      const targetTiltX = 0.12 + Math.pow(t, 1.05) * 1.24;
+      pivot.rotation.x = targetTiltX;
+      pivot.position.y = 1.65 - t * 0.36;
+
+      const targetScale = 0.36 + Math.pow(t, 0.72) * 0.88;
+      pivot.scale.setScalar(0.001);
+      roseGroup.add(pivot);
+
+      petals.push({
+        pivot,
+        targetScale,
+        targetTiltX,
+        delay: t * 0.52
+      });
+    }
+
+    // 4. REALISTIC RECEPTACLE (BULB), CALYX SEPALS, CURVED STEM, THORNS & COMPOUND LEAVES
+    const greenMat = new THREE.MeshStandardMaterial({
+      map: stemColorMap,
+      roughness: 0.55,
+      metalness: 0.05,
+      emissive: new THREE.Color(0x041f0e),
+      emissiveIntensity: 0.4,
+      side: THREE.DoubleSide
+    });
+
+    const leafMat = new THREE.MeshStandardMaterial({
+      map: leafColorMap,
+      roughness: 0.48,
+      metalness: 0.06,
+      emissive: new THREE.Color(0x052914),
+      emissiveIntensity: 0.4,
+      side: THREE.DoubleSide
+    });
+
+    // Swollen green receptacle right under the petals
+    const receptacle = new THREE.Mesh(new THREE.SphereGeometry(0.32, 20, 16), greenMat);
+    receptacle.scale.set(1, 1.35, 1);
+    receptacle.position.set(0, 1.25, 0);
+    roseGroup.add(receptacle);
+
+    // 5 pointed green sepals curling downward beneath the flower head
+    const sepalGroup = new THREE.Group();
+    sepalGroup.position.set(0, 1.32, 0);
+    const sepalShape = new THREE.PlaneGeometry(0.34, 1.15, 8, 12);
+    const sPos = sepalShape.attributes.position;
+    for (let i = 0; i < sPos.count; i++) {
+      const u = sPos.getX(i) / 0.17;
+      const v = (sPos.getY(i) + 0.575) / 1.15;
+      sPos.setXYZ(i, u * 0.18 * (1 - Math.pow(v, 1.3)), v * 1.15, -Math.pow(v, 2) * 0.45);
+    }
+    sepalShape.computeVertexNormals();
+
+    for (let s = 0; s < 5; s++) {
+      const spPivot = new THREE.Group();
+      const spMesh = new THREE.Mesh(sepalShape, greenMat);
+      spMesh.position.z = 0.24;
+      spPivot.add(spMesh);
+      spPivot.rotation.y = (s / 5) * Math.PI * 2 + 0.3;
+      spPivot.rotation.x = 1.75;
+      sepalGroup.add(spPivot);
+    }
+    sepalGroup.scale.setScalar(0.001);
+    roseGroup.add(sepalGroup);
+
+    // Graceful S-curved stem
+    const stemCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0, 1.25, 0),
+      new THREE.Vector3(-0.14, -0.1, 0.08),
+      new THREE.Vector3(0.16, -1.8, -0.06),
+      new THREE.Vector3(-0.05, -3.9, 0.04)
+    ]);
+    const stem = new THREE.Mesh(new THREE.TubeGeometry(stemCurve, 44, 0.095, 16, false), greenMat);
+    stem.scale.setScalar(0.001);
+    roseGroup.add(stem);
+
+    // Subtle rose thorns along the stem
+    const thornGeo = new THREE.ConeGeometry(0.045, 0.18, 8);
+    [0.28, 0.52, 0.76].forEach((tVal, idx) => {
+      const pt = stemCurve.getPoint(tVal);
+      const thorn = new THREE.Mesh(thornGeo, greenMat);
+      thorn.position.copy(pt);
+      thorn.rotation.z = idx % 2 === 0 ? -1.1 : 1.1;
+      thorn.rotation.y = idx * 2.1;
+      thorn.position.x += idx % 2 === 0 ? 0.08 : -0.08;
+      stem.add(thorn);
+    });
+
+    // Sculpted Serrated Rose Leaf Blade
+    function createSingleLeafletGeo() {
+      const geo = new THREE.PlaneGeometry(0.95, 1.55, 16, 22);
+      const pos = geo.attributes.position;
+      for (let i = 0; i < pos.count; i++) {
+        const u = pos.getX(i) / 0.475;
+        const v = (pos.getY(i) + 0.775) / 1.55;
+        // Ovate leaf silhouette with pointed tip + serrated teeth
+        const envelope = Math.sin(Math.pow(v, 0.75) * Math.PI);
+        const teeth = 1 + 0.075 * Math.sin(v * 34);
+        const x = u * envelope * 0.52 * teeth;
+        const y = v * 1.5;
+        // Center midrib crease + natural downward arch
+        const midribV = Math.abs(u) * 0.08;
+        const archZ = -Math.pow(v, 1.7) * 0.28 + midribV;
+        pos.setXYZ(i, x, y, archZ);
+      }
+      geo.computeVertexNormals();
+      return geo;
+    }
+
+    const leafletGeo = createSingleLeafletGeo();
+
+    // Builds a realistic 3-leaflet compound rose branch
+    function createCompoundRoseBranch(mirror) {
+      const branch = new THREE.Group();
+      // Petiole stalk
+      const stalkCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0, 0, 0),
+        new THREE.Vector3(mirror * 0.55, 0.25, 0.08),
+        new THREE.Vector3(mirror * 1.05, 0.35, 0.15)
+      ]);
+      const stalk = new THREE.Mesh(new THREE.TubeGeometry(stalkCurve, 16, 0.028, 8, false), greenMat);
+      branch.add(stalk);
+
+      // Terminal main leaflet
+      const tipLeaf = new THREE.Mesh(leafletGeo, leafMat);
+      tipLeaf.position.set(mirror * 1.02, 0.34, 0.15);
+      tipLeaf.rotation.set(0.35, mirror * 0.2, -mirror * 1.25);
+      branch.add(tipLeaf);
+
+      // Pair of lateral leaflets
+      const sideLeaf1 = new THREE.Mesh(leafletGeo, leafMat);
+      sideLeaf1.scale.setScalar(0.68);
+      sideLeaf1.position.set(mirror * 0.58, 0.25, 0.09);
+      sideLeaf1.rotation.set(0.55, mirror * 0.35, -mirror * 0.55);
+      branch.add(sideLeaf1);
+
+      const sideLeaf2 = new THREE.Mesh(leafletGeo, leafMat);
+      sideLeaf2.scale.setScalar(0.68);
+      sideLeaf2.position.set(mirror * 0.58, 0.25, 0.09);
+      sideLeaf2.rotation.set(-0.45, -mirror * 0.25, -mirror * 1.85);
+      branch.add(sideLeaf2);
+
+      return branch;
+    }
+
+    const branchLeft = createCompoundRoseBranch(-1);
+    branchLeft.position.set(-0.08, -0.35, 0.06);
+    branchLeft.scale.setScalar(0.001);
+    roseGroup.add(branchLeft);
+
+    const branchRight = createCompoundRoseBranch(1);
+    branchRight.position.set(0.11, -1.35, -0.04);
+    branchRight.scale.setScalar(0.001);
+    roseGroup.add(branchRight);
+
+    // 5. FLYING "HARNOOR KAUR" WORD STREAMS CONVERGING INTO THE BLOOM
+    const particles = [];
+    const sCanvas = document.createElement('canvas');
+    sCanvas.width = 320;
+    sCanvas.height = 64;
+    const sCtx = sCanvas.getContext('2d');
+    sCtx.fillStyle = '#ff8fb3';
+    sCtx.font = 'bold 28px Georgia, serif';
+    sCtx.textAlign = 'center';
+    sCtx.fillText('Harnoor Kaur', 160, 42);
+    const spriteTex = new THREE.CanvasTexture(sCanvas);
+
+    for (let i = 0; i < 420; i++) {
+      const sprite = new THREE.Sprite(
+        new THREE.SpriteMaterial({
+          map: spriteTex,
+          transparent: true,
+          opacity: 0.78,
+          blending: THREE.AdditiveBlending
+        })
+      );
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 5.0 + Math.random() * 9.0;
+      sprite.position.set(
+        Math.cos(angle) * radius,
+        (Math.random() - 0.35) * 7,
+        Math.sin(angle) * radius
+      );
+      sprite.scale.set(1.7, 0.34, 1);
+      scene.add(sprite);
+      particles.push({ sprite, speed: 0.022 + Math.random() * 0.03 });
+    }
+
+    // 6. HAND SIGNAL DETECTION (Finger Heart OR Two-Hand Heart)
+    let bloomProgress = 0;
+    let isHeartDetected = false;
+    let manualHold = false;
+    const hintEl = document.getElementById('gestureHint');
+
+    function detectHeartGesture(landmarksList) {
+      if (!landmarksList || landmarksList.length === 0) return false;
+
+      // Single-hand Finger Heart
+      for (const lm of landmarksList) {
+        const pinchDist = Math.hypot(lm[4].x - lm[8].x, lm[4].y - lm[8].y);
+        const handScale = Math.hypot(lm[0].x - lm[9].x, lm[0].y - lm[9].y);
+        const middleCurled = lm[12].y > lm[10].y;
+        const ringCurled = lm[16].y > lm[14].y;
+        if (pinchDist < handScale * 0.36 && middleCurled && ringCurled) {
+          return true;
+        }
+      }
+
+      // Two-hand Heart
+      if (landmarksList.length === 2) {
+        const [h1, h2] = landmarksList;
+        const indexDist = Math.hypot(h1[8].x - h2[8].x, h1[8].y - h2[8].y);
+        const thumbDist = Math.hypot(h1[4].x - h2[4].x, h1[4].y - h2[4].y);
+        if (indexDist < 0.13 && thumbDist < 0.13) {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    // 7. CAMERA & MEDIAPIPE SETUP
+    const videoEl = document.getElementById('webcam');
+    const camBox = document.getElementById('camBox');
+    const overlay = document.getElementById('overlay');
+
+    document.getElementById('startBtn').addEventListener('click', async () => {
+      overlay.style.opacity = '0';
+      setTimeout(() => overlay.remove(), 800);
+
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'user', width: 320, height: 240 },
+          audio: false
+        });
+        videoEl.srcObject = stream;
+        camBox.style.display = 'block';
+
+        const hands = new Hands({
+          locateFile: (file) => `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`
+        });
+        hands.setOptions({
+          maxNumHands: 2,
+          modelComplexity: 0,
+          minDetectionConfidence: 0.6,
+          minTrackingConfidence: 0.6
+        });
+
+        hands.onResults((results) => {
+          isHeartDetected = detectHeartGesture(results.multiHandLandmarks);
+          if (bloomProgress >= 1) {
+            hintEl.textContent = "❤️ Bloomed for Harnoor Kaur";
+          } else if (isHeartDetected) {
+            hintEl.textContent = "Heart detected! Keep holding 🫰";
+          } else {
+            hintEl.textContent = "Show a heart 🫰 to bloom";
+          }
+        });
+
+        async function processVideo() {
+          if (videoEl.readyState >= 2) {
+            await hands.send({ image: videoEl });
+          }
+          requestAnimationFrame(processVideo);
+        }
+        processVideo();
+      } catch (err) {
+        hintEl.textContent = "Tap & hold screen to bloom ❤️";
+      }
+    });
+
+    window.addEventListener('pointerdown', (e) => { if (e.target.id !== 'startBtn') manualHold = true; });
+    window.addEventListener('pointerup', () => { manualHold = false; });
+
+    // 8. ANIMATION LOOP
+    const sentenceEl = document.getElementById('sentenceCount');
+    const langEl = document.getElementById('langCount');
+    const quoteEl = document.getElementById('quote');
+
+    function animate() {
+      requestAnimationFrame(animate);
+
+      if ((isHeartDetected || manualHold) && bloomProgress < 1) {
+        bloomProgress = Math.min(1, bloomProgress + 0.005);
+      }
+
+      sentenceEl.textContent = Math.floor(bloomProgress * 22186).toLocaleString();
+      langEl.textContent = Math.floor(bloomProgress * totalPetals);
+
+      // Unfurl rosebud -> full realistic rose
+      const coreEase = Math.min(bloomProgress * 2.2, 1);
+      budCore.scale.setScalar(Math.max(0.001, coreEase));
+
+      petals.forEach(p => {
+        const localP = Math.max(0, Math.min((bloomProgress - p.delay) / 0.48, 1));
+        const ease = 1 - Math.pow(1 - localP, 3);
+        p.pivot.scale.setScalar(Math.max(0.001, p.targetScale * ease));
+        p.pivot.rotation.x = p.targetTiltX * (0.38 + 0.62 * ease);
+      });
+
+      const stemEase = Math.min(bloomProgress * 1.4, 1);
+      stem.scale.setScalar(Math.max(0.001, stemEase));
+      sepalGroup.scale.setScalar(Math.max(0.001, Math.min(bloomProgress * 1.8, 1)));
+      branchLeft.scale.setScalar(Math.max(0.001, Math.max(0, (bloomProgress - 0.25) / 0.5)));
+      branchRight.scale.setScalar(Math.max(0.001, Math.max(0, (bloomProgress - 0.4) / 0.5)));
+
+      // Stream "Harnoor Kaur" particles inward while heart gesture is active
+      particles.forEach(pt => {
+        if (bloomProgress < 0.96) {
+          if (isHeartDetected || manualHold) {
+            pt.sprite.position.lerp(new THREE.Vector3(0, 1.5, 0), pt.speed * 2.1);
+            if (pt.sprite.position.length() < 1.3) {
+              const a = Math.random() * Math.PI * 2;
+              pt.sprite.position.set(Math.cos(a) * 9.0, (Math.random() - 0.2) * 5.5, Math.sin(a) * 9.0);
+            }
+          } else {
+            pt.sprite.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), 0.003);
+          }
+        } else {
+          pt.sprite.material.opacity *= 0.94;
+        }
+      });
+
+      if (bloomProgress >= 1) {
+        quoteEl.style.opacity = 1;
+      }
+
+      roseGroup.rotation.y += 0.004;
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+  </script>
+</body>
+</html>

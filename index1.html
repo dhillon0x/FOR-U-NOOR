@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>HD ASCII Projection Engine</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #030408;
+      color: #d8e6f3;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+      overflow: hidden;
+    }
+    .toolbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      padding: 10px 16px;
+      background: #0a0d14;
+      border-bottom: 1px solid #1d2433;
+      z-index: 10;
+      font-size: 12px;
+    }
+    .toolbar label.btn, .toolbar button, .toolbar select {
+      background: #141a26;
+      color: #d8e6f3;
+      border: 1px solid #2b364c;
+      padding: 6px 12px;
+      border-radius: 6px;
+      font-size: 12px;
+      cursor: pointer;
+      transition: 0.15s ease;
+    }
+    .toolbar label.btn:hover, .toolbar button:hover {
+      border-color: #5eead4;
+      background: #1b2436;
+    }
+    .toolbar input[type="file"] { display: none; }
+    .control-group {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      color: #8fa3bf;
+    }
+    input[type="range"] {
+      width: 90px;
+      accent-color: #5eead4;
+      cursor: pointer;
+    }
+    .stage {
+      flex: 1;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: auto;
+      position: relative;
+      background: radial-gradient(circle at center, #0c1220 0%, #030408 75%);
+    }
+    canvas {
+      display: block;
+      max-width: 96%;
+      max-height: 94%;
+      box-shadow: 0 18px 60px rgba(0, 0, 0, 0.85);
+    }
+    .hint {
+      position: fixed;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 11px;
+      color: rgba(160, 185, 215, 0.55);
+      pointer-events: none;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="toolbar">
+    <label class="btn">
+      Upload Photo
+      <input type="file" id="fileInput" accept="image/*" />
+    </label>
+
+    <div class="control-group">
+      <span>HD Detail:</span>
+      <input type="range" id="resSlider" min="100" max="260" step="10" value="190" />
+      <span id="resVal">190 cols</span>
+    </div>
+
+    <div class="control-group">
+      <span>Edges:</span>
+      <input type="range" id="edgeSlider" min="0" max="100" value="55" />
+    </div>
+
+    <select id="modeSelect">
+      <option value="color">True Color HD</option>
+      <option value="cyber">Neon Cyan / Teal</option>
+      <option value="mono">Pure Silver / White</option>
+      <option value="amber">Warm Amber Terminal</option>
+    </select>
+
+    <button id="replayBtn">↻ Project</button>
+    <button id="saveBtn">⬇ Save HD PNG</button>
+  </div>
+
+  <div class="stage">
+    <canvas id="outCanvas"></canvas>
+  </div>
+  <div class="hint">Upload any portrait/photo — press "Project" to replay the sweep animation</div>
+
+  <script>
+    const outCanvas = document.getElementById("outCanvas");
+    const outCtx = outCanvas.getContext("2d", { alpha: false });
+    const fileInput = document.getElementById("fileInput");
+    const resSlider = document.getElementById("resSlider");
+    const resVal = document.getElementById("resVal");
+    const edgeSlider = document.getElementById("edgeSlider");
+    const modeSelect = document.getElementById("modeSelect");
+    const replayBtn = document.getElementById("replayBtn");
+    const saveBtn = document.getElementById("saveBtn");
+
+    // Dense calibrated ASCII luminance ramp (dark -> bright)
+    const RAMP = " .'`^\",:;Il!i><~+_-?][}{1)(|\\/*tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$";
+
+    let sourceImg = null;
+    let gridData = null; // Pre-processed ASCII cells
+    let cols = 190, rows = 0;
+    let cellW = 7, cellH = 11;
+    let animStart = 0;
+    let animId = null;
+
+    // Auto-load portrait.jpg if present in the same GitHub folder
+    window.addEventListener("load", () => {
+      const img = new Image();
+      img.crossOrigin = "Anonymous";
+      img.onload = () => {
+        sourceImg = img;
+        buildAndProject();
+      };
+      img.onerror = () => {
+        outCanvas.width = 900;
+        outCanvas.height = 500;
+        outCtx.fillStyle = "#030408";
+        outCtx.fillRect(0, 0, 900, 500);
+        outCtx.fillStyle = "#7dd3fc";
+        outCtx.font = "18px monospace";
+        outCtx.textAlign = "center";
+        outCtx.fillText("Click 'Upload Photo' above to generate your HD ASCII projection", 450, 250);
+      };
+      img.src = "portrait.jpg";
+    });
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        const img = new Image();
+        img.onload = () => {
+          sourceImg = img;
+          buildAndProject();
+        };
+        img.src = ev.target.result;
+      };
+      reader.readAsDataURL(file);
+    });
+
+    resSlider.addEventListener("input", () => {
+      resVal.textContent = `${resSlider.value} cols`;
+    });
+    resSlider.addEventListener("change", () => { if (sourceImg) buildAndProject(); });
+    edgeSlider.addEventListener("change", () => { if (sourceImg) buildAndProject(); });
+    modeSelect.addEventListener("change", () => { if (sourceImg) buildAndProject(); });
+    replayBtn.addEventListener("click", () => { if (sourceImg) startProjection(); });
+
+    saveBtn.addEventListener("click", () => {
+      if (!gridData) return;
+      renderFrame(1.0); // Ensure full frame is rendered
+      const link = document.createElement("a");
+      link.download = "hd-ascii-projection.png";
+      link.href = outCanvas.toDataURL("image/png");
+      link.click();
+    });
+
+    function buildAndProject() {
+      cols = parseInt(resSlider.value, 10);
+      const edgeSensitivity = parseInt(edgeSlider.value, 10);
+      const mode = modeSelect.value;
+
+      // Monospace aspect correction (height ~1.6x width)
+      const aspect = sourceImg.height / sourceImg.width;
+      rows = Math.max(40, Math.round(cols * aspect * 0.62));
+
+      // Offscreen sampling canvas
+      const sampleCanvas = document.createElement("canvas");
+      sampleCanvas.width = cols;
+      sampleCanvas.height = rows;
+      const sCtx = sampleCanvas.getContext("2d");
+      sCtx.drawImage(sourceImg, 0, 0, cols, rows);
+      const { data } = sCtx.getImageData(0, 0, cols, rows);
+
+      // Compute grayscale array for edge detection & local contrast
+      const lumArr = new Float32Array(cols * rows);
+      let minL = 255, maxL = 0;
+      for (let i = 0; i < cols * rows; i++) {
+        const idx = i * 4;
+        const l = 0.299 * data[idx] + 0.587 * data[idx + 1] + 0.114 * data[idx + 2];
+        lumArr[i] = l;
+        if (l < minL) minL = l;
+        if (l > maxL) maxL = l;
+      }
+      const range = Math.max(1, maxL - minL);
+
+      // Prepare final ASCII grid
+      gridData = new Array(cols * rows);
+      const edgeThreshold = Math.max(18, 125 - edgeSensitivity);
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const i = y * cols + x;
+          const idx = i * 4;
+
+          // Auto-contrast boost
+          let norm = (lumArr[i] - minL) / range;
+          norm = Math.pow(Math.max(0, Math.min(1, norm)), 0.92);
+
+          // Sobel Edge Direction
+          let ch = RAMP[Math.min(RAMP.length - 1, Math.floor(norm * (RAMP.length - 1)))];
+          if (edgeSensitivity > 0 && x > 0 && x < cols - 1 && y > 0 && y < rows - 1) {
+            const tl = lumArr[(y - 1) * cols + (x - 1)];
+            const t  = lumArr[(y - 1) * cols + x];
+            const tr = lumArr[(y - 1) * cols + (x + 1)];
+            const l  = lumArr[y * cols + (x - 1)];
+            const r  = lumArr[y * cols + (x + 1)];
+            const bl = lumArr[(y + 1) * cols + (x - 1)];
+            const b  = lumArr[(y + 1) * cols + x];
+            const br = lumArr[(y + 1) * cols + (x + 1)];
+
+            const gx = -tl - 2 * l - bl + tr + 2 * r + br;
+            const gy = -tl - 2 * t - tr + bl + 2 * b + br;
+            const mag = Math.hypot(gx, gy);
+
+            if (mag > edgeThreshold) {
+              const angle = (Math.atan2(gy, gx) * 180) / Math.PI;
+              const absA = Math.abs(angle);
+              if (absA < 22.5 || absA > 157.5) ch = "|";
+              else if (absA >= 22.5 && absA < 67.5) ch = angle > 0 ? "/" : "\\";
+              else if (absA >= 67.5 && absA < 112.5) ch = "-";
+              else ch = angle > 0 ? "\\" : "/";
+            }
+          }
+
+          // Color grading
+          let R = data[idx], G = data[idx + 1], B = data[idx + 2];
+          if (mode === "color") {
+            const boost = 1.12;
+            R = Math.min(255, Math.floor(R * boost));
+            G = Math.min(255, Math.floor(G * boost));
+            B = Math.min(255, Math.floor(B * boost));
+          } else if (mode === "cyber") {
+            R = Math.floor(40 * norm);
+            G = Math.floor(235 * Math.pow(norm, 0.85));
+            B = Math.floor(255 * Math.pow(norm, 0.72));
+          } else if (mode === "amber") {
+            R = Math.floor(255 * Math.pow(norm, 0.78));
+            G = Math.floor(175 * Math.pow(norm, 0.92));
+            B = Math.floor(45 * norm);
+          } else {
+            const v = Math.floor(245 * Math.pow(norm, 0.88));
+            R = v; G = v; B = v;
+          }
+
+          gridData[i] = { ch, col: `rgb(${R},${G},${B})` };
+        }
+      }
+
+      // Size output canvas for razor-sharp HD rendering
+      cellW = 8;
+      cellH = 12;
+      outCanvas.width = cols * cellW;
+      outCanvas.height = rows * cellH;
+      outCtx.font = `bold ${cellH}px "Courier New", Courier, monospace`;
+      outCtx.textBaseline = "top";
+
+      startProjection();
+    }
+
+    function startProjection() {
+      if (animId) cancelAnimationFrame(animId);
+      animStart = performance.now();
+      const duration = 2600; // Smooth 2.6s projection sweep
+
+      function tick(now) {
+        const p = Math.min(1, (now - animStart) / duration);
+        const eased = 1 - Math.pow(1 - p, 2.2);
+        renderFrame(eased);
+        if (p < 1) animId = requestAnimationFrame(tick);
+      }
+      animId = requestAnimationFrame(tick);
+    }
+
+    function renderFrame(progress) {
+      outCtx.fillStyle = "#030408";
+      outCtx.fillRect(0, 0, outCanvas.width, outCanvas.height);
+
+      const visibleRows = Math.floor(rows * progress);
+      outCtx.font = `bold ${cellH}px "Courier New", Courier, monospace`;
+      outCtx.textBaseline = "top";
+
+      for (let y = 0; y < visibleRows; y++) {
+        const py = y * cellH;
+        const rowOff = y * cols;
+        for (let x = 0; x < cols; x++) {
+          const cell = gridData[rowOff + x];
+          if (cell.ch === " ") continue;
+          outCtx.fillStyle = cell.col;
+          outCtx.fillText(cell.ch, x * cellW, py);
+        }
+      }
+
+      // Glowing projection scanline bar during animation
+      if (progress < 1) {
+        const scanY = visibleRows * cellH;
+        const grad = outCtx.createLinearGradient(0, scanY - 12, 0, scanY + 12);
+        grad.addColorStop(0, "rgba(94, 234, 212, 0)");
+        grad.addColorStop(0.5, "rgba(150, 250, 240, 0.7)");
+        grad.addColorStop(1, "rgba(94, 234, 212, 0)");
+        outCtx.fillStyle = grad;
+        outCtx.fillRect(0, scanY - 12, outCanvas.width, 24);
+      }
+    }
+  </script>
+</body>
+</html>
